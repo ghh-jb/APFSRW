@@ -1,7 +1,7 @@
 # APFSRW
 This tool is used to do some staff with APFS - Apple File System
 Was made to add rootful support for Dopamine giving user access to the subfolders of RootFS, however there are some unresolved issues on iOS 16.
-Special thanks to [Duy Tran](https://github.com/khanhduytran0) for APFS mount args.
+Special thanks to [Duy Tran](https://github.com/khanhduytran0) for coruna exploit chain with APFS remounter and palera1n jbinit.
 
 # WARNING - ONLY FOR DEVELOPERS
 This is currently in beta. There may be issues that I've never experienced. But feel free to open an issue or PR.

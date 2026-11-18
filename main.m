@@ -266,7 +266,7 @@ int main(int argc, char *argv[], char *envp[]) {
 		printf("******************************************************\n");
 		printf("Enter device name: ");
 		scanf("%s", deviceDisk);
-		printf("Are you sure? This action CANNOT be undone! Enter 4277009103 to delete %s device\n", deviceDisk);
+		// printf("Are you sure? This action CANNOT be undone! Enter 4277009103 to delete %s device\n", deviceDisk);
 		// scanf("%i", &AREYOUSURE);
 		debug("Going to delete device %s\n", deviceDisk);
 		debug("Calling _APFSVolumeDelete\n");

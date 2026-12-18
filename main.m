@@ -11,6 +11,7 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <string.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/IOReturn.h>
@@ -27,6 +28,8 @@ uint64_t credBackup = 0;
 
 void* APFSHandler = NULL;
 void* LJBHandler = NULL;
+
+char jbrootBuf[PATH_MAX];
 
 // Thank you, khanhduytran0!
 // https://gist.github.com/khanhduytran0/787e789d1630c84974773506b24d6ab3
@@ -79,6 +82,32 @@ void debug(char *format, ...) {
     return;
 }
 
+// garbage -> re-input
+// stream died? -> -1
+int readInt(const char *prompt, int *out) {
+    for (;;) {
+        printf("%s", prompt);
+        int ret = scanf("%i", out);
+        if (ret == 1) return 0;
+        if (ret == EOF) return -1;
+        int c;
+        while ((c = getchar()) != EOF && c != '\n');
+    }
+}
+
+int readStr(const char *prompt, char *buf, size_t size) {
+    char fmt[16];
+    snprintf(fmt, sizeof(fmt), "%%%lus", (unsigned long)size - 1);
+    for (;;) {
+        printf("%s", prompt);
+        int ret = scanf(fmt, buf);
+        if (ret == 1) return 0;
+        if (ret == EOF) return -1;
+        int c;
+        while ((c = getchar()) != EOF && c != '\n');
+    }
+}
+
 char* jbrootpath() {
     NSString* preboot = @"/private/preboot/";
     NSArray* dirs = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:preboot error:NULL];
@@ -95,18 +124,19 @@ char* jbrootpath() {
                     NSString* dopamine = [bootUUID stringByAppendingString:inBoot];
                     NSString* jbroot = [dopamine stringByAppendingString:@"/procursus"];
 
-                    return [jbroot UTF8String];
+                    strlcpy(jbrootBuf, [jbroot UTF8String], sizeof(jbrootBuf));
+                    return jbrootBuf;
                 }
             }
-            break;
         }
     }
-    return "";
+    return NULL;
 }
 
 char* getItemInJBROOT(char* item) {
     char* jbroot = jbrootpath();
-    strcat(jbroot, item);
+    if (!jbroot) return NULL;
+    strlcat(jbroot, item, sizeof(jbrootBuf));
     return jbroot;
 }
 
@@ -158,7 +188,12 @@ int initialize_calls(void) {
 
 	debug("APFS calls initialized:\nAPFSVolumeCreate: %p\nAPFSVolumeDelete: %p\n", _APFSVolumeCreate, _APFSVolumeDelete);
 	
-	LJBHandler = dlopen(getItemInJBROOT("/basebin/libjailbreak.dylib"), RTLD_NOW);
+	char* libjailbreakPath = getItemInJBROOT("/basebin/libjailbreak.dylib");
+	if (!libjailbreakPath) {
+		printf("[-] FAIL: unable to locate procursus root, cannot continue\n");
+		return -1;
+	}
+	LJBHandler = dlopen(libjailbreakPath, RTLD_NOW);
 	if (!LJBHandler) {
 		printf("[-] FAIL: unable to dlopen libjailbreak, cannot continue\n");
 		return -1;
@@ -234,20 +269,22 @@ int main(int argc, char *argv[], char *envp[]) {
 		return -1;
 	}
 
-	printf("Enter iOS version (15; 16):");
-	scanf("%i", &iOS);
+	do {
+		if (readInt("Enter iOS version (15; 16):", &iOS) != 0) return -1;
+	} while (iOS != 15 && iOS != 16);
 	if (iOS == 16) {
 		rootDiskDevice = "disk1";
-		debug("rootDiskDevice is now %s\n", *rootDiskDevice);
+		debug("rootDiskDevice is now %s\n", rootDiskDevice);
 	}
 	printf("Welcome to apfs device utility!\n");
 	printf("Enter the choice:\n 1) Create APFS device\n 2) Delete APFS device\n 3) Get name of volume\n 4) Mount partition to the directory\n 5) Force unmount device from folder with kernel privileges\n");
 
-	printf("Enter choice: ");
-	scanf("%i", &userchoice);
+	do {
+		if (readInt("Enter choice: ", &userchoice) != 0) return -1;
+	} while (userchoice < 1 || userchoice > 5);
 	if (userchoice == 1) {
-		printf("Enter device name to create: "); // the name is an arbitary string
-		scanf("%s", deviceName);
+		// the name is an arbitary string
+		if (readStr("Enter device name to create: ", deviceName, sizeof(deviceName)) != 0) return -1;
 		printf("Going to create device with name: %s\n", deviceName);
 
 		NSDictionary *createDict = @{@"com.apple.apfs.volume.name": [[NSString alloc] initWithUTF8String:deviceName]};
@@ -275,8 +312,7 @@ int main(int argc, char *argv[], char *envp[]) {
 		printf("***  DELETING ARBITARY DEVICE MAY CAUSE A BOOTLOOP ***\n");
 		printf("***        YOU MUST KNOW WHAT YOU ARE DOING        ***\n");
 		printf("******************************************************\n");
-		printf("Enter device name: ");
-		scanf("%s", deviceDisk);
+		if (readStr("Enter device name: ", deviceDisk, sizeof(deviceDisk)) != 0) return -1;
 		// printf("Are you sure? This action CANNOT be undone! Enter 4277009103 to delete %s device\n", deviceDisk);
 		// scanf("%i", &AREYOUSURE);
 		debug("Going to delete device %s\n", deviceDisk);
@@ -285,8 +321,7 @@ int main(int argc, char *argv[], char *envp[]) {
 		printf("Deleted device: %s ret: %i\n", deviceDisk, ret);
 	} else if (userchoice == 3) {
 		// Get the name of specified device (enter device in format disk0s1s1 - without /dev prefix)
-		printf("Enter device: ");
-		scanf("%s", device);
+		if (readStr("Enter device: ", device, sizeof(device)) != 0) return -1;
 		printf("\n");
 		char* volName = getName(device);
 		printf("Name of %s device: %s\n", device, volName);
@@ -295,10 +330,10 @@ int main(int argc, char *argv[], char *envp[]) {
 		// The arguments for mounting APFS is real hell
 		char device[32];
 		char mountPoint[32]; 
-		printf("Enter device: "); // device should be with /dev prefix
-		scanf("%s", device);
-		printf("Enter mount point: "); // This is a directory to mount apfs over
-		scanf("%s", mountPoint);
+		// device should be with /dev prefix
+		if (readStr("Enter device: ", device, sizeof(device)) != 0) return -1;
+		// This is a directory to mount apfs over
+		if (readStr("Enter mount point: ", mountPoint, sizeof(mountPoint)) != 0) return -1;
 		
 		printf("Mounting %s on %s\n", device, mountPoint);
 		 
@@ -307,8 +342,7 @@ int main(int argc, char *argv[], char *envp[]) {
 		printf("mount_apfs returned: %i\n", ret);
 	} else if (userchoice == 5) {
 		char path[PATH_MAX+1];
-		printf("Enter folder to unmount: ");
-		scanf("%s", path);
+		if (readStr("Enter folder to unmount: ", path, sizeof(path)) != 0) return -1;
 		printf("Unmounting: %s\n", path);
 		debug("Giving kernel privileges\n");
 		jbclient_root_steal_ucred(0, &credBackup);
@@ -317,10 +351,6 @@ int main(int argc, char *argv[], char *envp[]) {
 		debug("Dropping kernel privileges\n");
 		printf("unmount returned: %i\n", ret);
 
-	} else if (userchoice > 4 || userchoice == 0) {
-		// what do you mean?
-		printf("Enter supported action\n");
-		return -1;
 	}
 	return 0;
 }

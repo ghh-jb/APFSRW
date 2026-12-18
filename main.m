@@ -25,6 +25,9 @@ uint64_t (*_APFSVolumeDelete)(char* arg1);
 
 uint64_t credBackup = 0;
 
+void* APFSHandler = NULL;
+void* LJBHandler = NULL;
+
 // Thank you, khanhduytran0!
 // https://gist.github.com/khanhduytran0/787e789d1630c84974773506b24d6ab3
 enum {
@@ -141,26 +144,30 @@ int mount_apfs(const char *dir, int flags, char *device) {
 
 // Utility function to create apfs devices
 int initialize_calls(void) {
-	void* APFSHandler = dlopen("/System/Library/PrivateFrameworks/APFS.framework/APFS", RTLD_NOW);
+	APFSHandler = dlopen("/System/Library/PrivateFrameworks/APFS.framework/APFS", RTLD_NOW);
 	if (!APFSHandler) {
 		printf("[-] FAIL: unable to dlopen APFS, cannot continue\n");
-		dlclose(APFSHandler);
-		exit(-1);
+		return -1;
 	}
 	_APFSVolumeCreate = dlsym(APFSHandler, "APFSVolumeCreate");
 	_APFSVolumeDelete = dlsym(APFSHandler, "APFSVolumeDelete");
-	dlclose(APFSHandler);
+	if (!_APFSVolumeCreate || !_APFSVolumeDelete) {
+		printf("[-] FAIL: APFSVolumeCreate/APFSVolumeDelete not found, cannot continue\n");
+		return -1;
+	}
 
 	debug("APFS calls initialized:\nAPFSVolumeCreate: %p\nAPFSVolumeDelete: %p\n", _APFSVolumeCreate, _APFSVolumeDelete);
 	
-	void* LJBHandler = dlopen(getItemInJBROOT("/basebin/libjailbreak.dylib"), RTLD_NOW);
+	LJBHandler = dlopen(getItemInJBROOT("/basebin/libjailbreak.dylib"), RTLD_NOW);
 	if (!LJBHandler) {
-		printf("[-] FAIL: unable to dlopen libjailbreak, cannot continue");
-		dlclose(LJBHandler);
-		exit(-1);
+		printf("[-] FAIL: unable to dlopen libjailbreak, cannot continue\n");
+		return -1;
 	}
 	jbclient_root_steal_ucred = dlsym(LJBHandler, "jbclient_root_steal_ucred");
-	dlclose(LJBHandler);
+	if (!jbclient_root_steal_ucred) {
+		printf("[-] FAIL: jbclient_root_steal_ucred not found, this jailbreak is incompatible with APFSRW\n");
+		return -1;
+	}
 	debug("libjailbreak calls initialized:\njbclient_root_steal_ucred: %p\n", jbclient_root_steal_ucred);
 	
 	return 0;
@@ -222,6 +229,10 @@ int main(int argc, char *argv[], char *envp[]) {
 	debug("Initializing function calls...\n");
 	int calls_initialized = initialize_calls();
 	debug("calls initialized; ret: %i\n", calls_initialized);
+	if (calls_initialized != 0) {
+		printf("[-] FAIL: initialization failed, cannot continue\n");
+		return -1;
+	}
 
 	printf("Enter iOS version (15; 16):");
 	scanf("%i", &iOS);

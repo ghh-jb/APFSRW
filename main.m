@@ -162,6 +162,13 @@ int mount_apfs(const char *dir, int flags, char *device) {
 		0
 	};
 
+	// check if mp is valid
+	struct stat st;
+	if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) {
+		printf("[-] FAIL: mount point %s is not a valid directory\n", dir);
+		return -1;
+	}
+
 	// set kernel credentials
 	jbclient_root_steal_ucred(0, &credBackup);
 	int ret = mount("apfs", dir, flags, &args);

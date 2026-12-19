@@ -350,6 +350,10 @@ int main(int argc, char *argv[], char *envp[]) {
 	} else if (userchoice == 5) {
 		char path[PATH_MAX+1];
 		if (readStr("Enter folder to unmount: ", path, sizeof(path)) != 0) return -1;
+		if (path[0] == '\0') {
+			printf("[-] FAIL: empty path, cannot unmount\n");
+			return -1;
+		}
 		printf("Unmounting: %s\n", path);
 		debug("Giving kernel privileges\n");
 		jbclient_root_steal_ucred(0, &credBackup);
